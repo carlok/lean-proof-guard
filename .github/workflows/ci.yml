@@ -50,3 +50,10 @@ jobs:
     with:
       guard_ref: ${{ github.event.pull_request.head.sha || github.sha }}
       config: tests/fixture/lean-proof-guard.toml
+
+  guard-path-dependency:
+    name: The reusable workflow on a package with a path dependency outside it
+    uses: ./.github/workflows/guard.yml
+    with:
+      guard_ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      config: tests/pathdep/palomar/lean-proof-guard.toml

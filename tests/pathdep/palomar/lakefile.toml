@@ -1,0 +1,16 @@
+# The Palomar-style package of the path-dependency fixture: it reaches the library one directory up.
+name = "pathdep_palomar"
+defaultTargets = ["Solution"]
+
+[leanOptions]
+autoImplicit = false
+
+[[require]]
+name = "pathlib"
+path = ".."
+
+[[lean_lib]]
+name = "Challenge"
+
+[[lean_lib]]
+name = "Solution"

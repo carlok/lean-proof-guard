@@ -233,6 +233,95 @@ def comparator(a):
     return 0 if ok else (status or 1)
 
 
+# ---------------------------------------------------------------- path dependencies
+
+def _toml_require_set_copy(text, name):
+    """Set `copy = true` in the [[require]] table whose name is `name`; None if there is none."""
+    rx = re.compile(r'(?ms)^\[\[require\]\]\s*\n(.*?)(?=^\[|\Z)')
+    for m in rx.finditer(text):
+        body = m.group(1)
+        if not re.search(r'(?m)^\s*name\s*=\s*"' + re.escape(name) + r'"\s*$', body):
+            continue
+        if re.search(r'(?m)^\s*copy\s*=', body):
+            new = re.sub(r'(?m)^(\s*copy\s*=\s*).*$', r'\1true', body, count=1)
+        else:
+            new = re.sub(r'(?m)^(\s*path\s*=.*)$', r'\1\ncopy = true', body, count=1)
+        return text[:m.start(1)] + new + text[m.end(1):]
+    return None
+
+
+def vendor_path_deps(a):
+    """Copy every path dependency that lies outside the package into `.lake/packages/<name>` and set
+    `copy = true` for it, in the lakefile and the manifest (this checkout only).
+
+    `lake comparator` and `lake check` sandbox the build with `bwrap`: the home directories are
+    covered and only the package directory comes back, so a `path = "../.."` dependency (a library
+    one level up, with the Palomar package in a subdirectory) is not found. With `copy = true`, Lake
+    materializes a path dependency as `.lake/packages/<name>` and, when that directory exists, uses it
+    without reading the original. Lake's own copy cannot be used here: it copies `.git` and `.lake`
+    too, and when the dependency contains the package it recurses into its own destination. This
+    copy leaves out every `.git` and `.lake` and the package directory itself, and runs no code."""
+    pkg = Path('.').resolve()
+    manifest_path = Path('lake-manifest.json')
+    if not manifest_path.exists():
+        print('vendor-path-deps: no lake-manifest.json; nothing to do')
+        return 0
+    manifest = json.loads(manifest_path.read_text())
+    packages_dir = pkg / manifest.get('packagesDir', '.lake/packages')
+    lakefile = Path('lakefile.toml')
+    lake_text = lakefile.read_text() if lakefile.exists() else None
+    done, report = False, []
+    for entry in manifest.get('packages', []):
+        if entry.get('type') != 'path':
+            continue
+        src = (pkg / entry['dir']).resolve()
+        if src == pkg or pkg in src.parents:
+            report.append({'name': entry['name'], 'dir': entry['dir'], 'vendored': False,
+                           'reason': 'inside the package directory'})
+            continue
+        if not src.is_dir():
+            print(f"::error::vendor-path-deps: {entry['name']}: {entry['dir']} is not a directory")
+            return 1
+        dst = packages_dir / entry['name']
+        skip_pkg = pkg if src in pkg.parents else None
+
+        def ignore(d, names, skip_pkg=skip_pkg):
+            out = {n for n in names if n in ('.git', '.lake')}
+            if skip_pkg is not None:
+                out |= {n for n in names if (Path(d) / n).resolve() == skip_pkg}
+            return out
+
+        if dst.exists():
+            shutil.rmtree(dst)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(src, dst, symlinks=True, ignore=ignore)
+        if not entry.get('inherited'):
+            if lake_text is None:
+                print(f"::error::vendor-path-deps: {entry['name']} is required by a lakefile.lean; "
+                      'only lakefile.toml can be rewritten')
+                return 1
+            new = _toml_require_set_copy(lake_text, entry['name'])
+            if new is None:
+                print(f"::error::vendor-path-deps: no [[require]] named {entry['name']} in lakefile.toml")
+                return 1
+            lake_text = new
+        entry['copy'] = True
+        done = True
+        files = sum(len(f) for _, _, f in os.walk(dst))
+        report.append({'name': entry['name'], 'dir': entry['dir'], 'vendored': True,
+                       'to': str(dst.relative_to(pkg)), 'files': files})
+        print(f"vendor-path-deps: {entry['name']} ({entry['dir']}) copied to {dst.relative_to(pkg)}, {files} files")
+    if done:
+        manifest_path.write_text(json.dumps(manifest, indent=1) + '\n')
+        if lake_text is not None:
+            lakefile.write_text(lake_text)
+        print('lakefile.toml and lake-manifest.json (this checkout only): copy = true')
+    elif not report:
+        print('vendor-path-deps: no path dependencies')
+    write_json(a.json, {'tool': 'vendor-path-deps', 'ok': True, 'dependencies': report})
+    return 0
+
+
 # ---------------------------------------------------------------- lake check
 
 def set_default_targets(a):
@@ -376,6 +465,11 @@ def add_parsers(sub):
     p = sub.add_parser('set-default-targets', help="replace lakefile.toml's defaultTargets (in a CI checkout)")
     p.add_argument('target', nargs='+')
     p.set_defaults(func=set_default_targets)
+
+    p = sub.add_parser('vendor-path-deps',
+                       help='copy path dependencies outside the package into it, for the sandbox (a CI checkout)')
+    p.add_argument('--json')
+    p.set_defaults(func=vendor_path_deps)
 
     p = sub.add_parser('kernel-check', help='lake check (clean sandboxed build, export, kernel replay) with a JSON verdict')
     p.add_argument('--paranoid', action='store_true')

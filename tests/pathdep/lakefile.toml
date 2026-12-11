@@ -1,0 +1,10 @@
+# The library of the path-dependency fixture. Its Palomar-style package in palomar/ requires it by
+# `path = ".."`, a directory outside that package, as curve-symmetry-lean's palomar/theorem1 does.
+name = "pathlib"
+defaultTargets = ["PathLib"]
+
+[leanOptions]
+autoImplicit = false
+
+[[lean_lib]]
+name = "PathLib"

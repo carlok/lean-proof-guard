@@ -1,13 +1,13 @@
 # .github/workflows/lean-proof-guard.yml in the project that adopts the guard.
 # Replace <SHA> (twice) with one full commit SHA of carlok/lean-proof-guard.
+# No schedule: the guard runs when the repository changes (see `watch` in lean-proof-guard.toml),
+# and the costly kernel replay runs on the push to main, i.e. after a merge.
 name: lean-proof-guard
 
 on:
   push:
     branches: [main]
   pull_request:
-  schedule:
-    - cron: "23 4 * * 1"
   workflow_dispatch:
 
 permissions:

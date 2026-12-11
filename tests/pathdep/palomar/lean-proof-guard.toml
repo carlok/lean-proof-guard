@@ -1,0 +1,18 @@
+# Configuration used by lean-proof-guard's own CI on the path-dependency fixture: the package in
+# tests/pathdep/palomar requires its library by `path = ".."`, outside the package directory.
+[project]
+lake_package_directory = "tests/pathdep/palomar"
+watch = ["*"]
+
+[env_audit]
+roots = ["Solution", "PathLib"]
+
+[comparator]
+external_kernels = ["nanoda", "con-ron"]
+
+[kernel_check]
+events = "all"
+
+[records]
+# The fixture job above uploads the artifacts; two calls in one run would collide on their names.
+enabled = false

@@ -8,7 +8,7 @@ There are two parts:
 
 1. **`lean-gate`**, a command-line gate for single proof files. It checks an agent-written proof
    against a frozen statement file, locally, in seconds. Use it before a proof enters a library.
-2. **A reusable GitHub workflow** that runs a project's checks on every push, PR or schedule. One
+2. **A reusable GitHub workflow** that runs a project's checks on the pushes and PRs that change its Lean files. One
    `lean-proof-guard.toml` in the project configures it.
 
 Most of the hard work is done by the Lean FRO's own tools, which this repository only wraps and
@@ -133,8 +133,17 @@ named `lean-proof-guard-<job>`.
 - **kernel-check.** Runs `lake check`: a clean build of the default targets, an export and a
   kernel replay, all in a sandbox, failing on any non-standard axiom. `--paranoid` adds
   `leanchecker-paranoid`, lean4lean, nanoda, con-leche and con-ron. Nothing of the project is
-  restored from a cache. For a project with Mathlib it defaults to weekly and manual runs, with
-  24 GB of swap and a memory log, because the replay is large (see Traps).
+  restored from a cache. For a project with Mathlib it defaults to pushes to main (after a merge)
+  and manual runs, with 24 GB of swap and a memory log, because the replay is large (see Traps).
+- **Run only on changes.** On push and PR, each job runs only when a changed file matches its
+  `watch` patterns (Lean files, lakefiles, toolchain, manifest, `comparator.json`, the config and
+  the workflows by default). Callers need no schedule.
+- **Path dependencies.** The sandboxes of `lake comparator` and `lake check` show only the package
+  directory, so a package that requires its library by `path = "../.."` (a Palomar package in a
+  subdirectory) cannot see it. Before building, both jobs copy every such dependency into
+  `.lake/packages/<name>`, leaving out `.git`, `.lake` and the package itself, and set
+  `copy = true` on it in the lakefile and the manifest (in the CI checkout only). Lake then uses
+  the copy, and the dependency is built inside the sandbox like the rest.
 - **records.** Collects the job records into one `lean-proof-guard-run.json` and writes a table
   to the run's summary page.
 
@@ -231,7 +240,7 @@ deletes files.
    [comparator]
    challenge_sha256_file = "challenge.sha256"
    ```
-   With Mathlib in the manifest, kernel-check already defaults to weekly and manual runs, 24 GB of
+   With Mathlib in the manifest, kernel-check already defaults to pushes to main and manual runs, 24 GB of
    swap, free disk space and a 355-minute limit. `Challenge` is not a default target there, so
    `default_targets` is not needed.
 3. **Commit the names file.** The guard cannot run `check_ledgers.py names`. Commit its output as
@@ -247,7 +256,8 @@ deletes files.
    `env_audit_test/`. The jobs `licence`, `sources`, `submission-link`, `ledger` and
    `blueprint.yml` stay as they are.
 6. **One difference.** Diaz's manual kernel check has a `paranoid` checkbox. The guard decides
-   by itself: paranoid on schedule, on manual runs, and when the toolchain or the manifest changes.
+   by itself: paranoid on pushes to main, on manual runs, and when the toolchain or the manifest
+   changes.
 
 ## Tests
 
