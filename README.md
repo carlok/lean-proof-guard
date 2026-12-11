@@ -194,11 +194,60 @@ lean-proof-guard record --out verification.json --result env_audit=env-audit.jso
 
 ## Pilot: magma-1518-obstruction-lean
 
-*Filled in after the pilot run; see the CHANGELOG.*
+[magma-1518-obstruction-lean](https://github.com/carlok/magma-1518-obstruction-lean) is core Lean
+v4.35.0-rc3, with no Mathlib and five library modules in different namespaces. It already had a
+`Challenge.lean` registered on Palomar. Adopting the guard took one toml of 21 lines and one
+workflow file of 25 lines, in
+[PR #1](https://github.com/carlok/magma-1518-obstruction-lean/pull/1). No Lean file changed.
+
+| Job | Result on the PR (2026-12-11) | Wall time |
+|---|---|---|
+| env-audit | 105 declarations in 5 modules, 0 violations; self-test 13/13; 27 headline theorems on standard axioms | 50 s |
+| comparator | accepted by Lean's kernel, nanoda and con-ron | 37 s |
+| kernel-check | `lake check` on `Magma1518` and `Solution` accepted; peak memory 1.9 GB, no swap | 3 min 51 s |
+| records | one run record | 13 s |
+
+The whole run took 4 min 21 s. Two things the pilot needed:
+- `default_targets`, because `Challenge` is a default target there and holds `sorry`;
+- leaving lean-action's `axiom-audit` off. It imports a root module named after the first
+  `lean_lib` (`Magma1518`), and that project has no such module.
 
 ## Moving diaz-modulus-lean over
 
-*Filled in after the pilot run.*
+Not done yet; this is the plan. Diaz is the project the pieces came from, so the move mostly
+deletes files.
+
+1. **Wait for the Mathlib kernel check.** Its run with swap and the memory log (Actions run
+   48818795939) was still going when this was written. Copy its time and peak memory into the
+   toml comments. If it still loses its runner, set `lean_num_threads = "1"` and try again before
+   switching.
+2. **Add `lean-proof-guard.toml`:**
+   ```toml
+   [env_audit]
+   roots = ["Diaz"]
+   names_files = ["scripts/ledger-names.txt"]
+   headline_audit_file = "scripts/Audit.lean"
+
+   [comparator]
+   challenge_sha256_file = "challenge.sha256"
+   ```
+   With Mathlib in the manifest, kernel-check already defaults to weekly and manual runs, 24 GB of
+   swap, free disk space and a 355-minute limit. `Challenge` is not a default target there, so
+   `default_targets` is not needed.
+3. **Commit the names file.** The guard cannot run `check_ledgers.py names`. Commit its output as
+   `scripts/ledger-names.txt`, and add to the existing `ledger` job a step that fails when it is
+   out of date: `python3 scripts/check_ledgers.py names | diff - scripts/ledger-names.txt`.
+4. **Keep the ledger check against the environment** as a job of Diaz's own CI that
+   `needs: guard`. It downloads the `lean-proof-guard-env-audit` artefact and runs
+   `check_ledgers.py check --env-audit env-audit.json`. The JSON keeps the fields that script reads
+   (`names`, `ok`, `lean_version`).
+5. **Remove what the guard now runs:** the axiom, environment-audit and self-test steps of the
+   `build` job, the `comparator` job, `kernel-check.yml`, and `scripts/EnvAudit.lean`,
+   `check_axioms.py`, `verify-comparator.sh`, `ci_record.py`, `test_env_audit.py` and
+   `env_audit_test/`. The jobs `licence`, `sources`, `submission-link`, `ledger` and
+   `blueprint.yml` stay as they are.
+6. **One difference.** Diaz's manual kernel check has a `paranoid` checkbox. The guard decides
+   by itself: paranoid on schedule, on manual runs, and when the toolchain or the manifest changes.
 
 ## Tests
 

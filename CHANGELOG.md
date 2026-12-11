@@ -16,5 +16,7 @@ First version, extracted from the verification pipeline of diaz-modulus-lean.
 - Tests: planted bad proofs (sorry, macro, weakened statement, extra axiom, native_decide,
   meaning-changing local instance), text pre-checks, configuration.
 
+Pilot: carlok/magma-1518-obstruction-lean PR #1, all jobs passed in 4 min 21 s (README, "Pilot").
+
 Open: whether swap is enough for `lake check` on a Mathlib project with hundreds of modules is not
 settled yet.
