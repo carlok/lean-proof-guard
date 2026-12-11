@@ -31,6 +31,16 @@ on:
         required: false
         type: string
         default: lean-proof-guard.toml
+    outputs:
+      run_env_audit:
+        description: '"true" when the environment audit ran (its env-audit.json artifact exists)'
+        value: ${{ jobs.config.outputs.run_env_audit }}
+      run_comparator:
+        description: '"true" when the comparator ran'
+        value: ${{ jobs.config.outputs.run_comparator }}
+      run_kernel_check:
+        description: '"true" when the kernel replay ran'
+        value: ${{ jobs.config.outputs.run_kernel_check }}
 
 permissions:
   contents: read
@@ -202,6 +212,10 @@ jobs:
           echo "PYTHONPATH=$RUNNER_TEMP/lean-proof-guard/src" >> "$GITHUB_ENV"
           echo "AUDIT=$RUNNER_TEMP/audit" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/audit"
+      - name: Bring path dependencies outside the package inside it (this checkout only)
+        # The sandboxes of lake comparator and lake check expose only the package directory, so a
+        # `path = "../.."` dependency is copied to .lake/packages and required with copy = true.
+        run: python3 -m lean_proof_guard vendor-path-deps --json "$AUDIT/path-deps.json"
       - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
         with:
           lake-package-directory: ${{ needs.config.outputs.lake_package_directory }}
@@ -276,6 +290,10 @@ jobs:
           echo "PYTHONPATH=$RUNNER_TEMP/lean-proof-guard/src" >> "$GITHUB_ENV"
           echo "AUDIT=$RUNNER_TEMP/audit" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/audit"
+      - name: Bring path dependencies outside the package inside it (this checkout only)
+        # The sandboxes of lake comparator and lake check expose only the package directory, so a
+        # `path = "../.."` dependency is copied to .lake/packages and required with copy = true.
+        run: python3 -m lean_proof_guard vendor-path-deps --json "$AUDIT/path-deps.json"
       - name: Free disk space for the build and the export
         if: ${{ fromJSON(needs.config.outputs.kernel_check).free_disk }}
         run: |

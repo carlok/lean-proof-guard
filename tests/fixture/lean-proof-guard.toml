@@ -1,6 +1,8 @@
 # Configuration used by lean-proof-guard's own CI on this fixture.
 [project]
 lake_package_directory = "tests/fixture"
+# lean-proof-guard's own changes are Python, so the fixture is checked on every change.
+watch = ["*"]
 
 [env_audit]
 roots = ["Fix"]

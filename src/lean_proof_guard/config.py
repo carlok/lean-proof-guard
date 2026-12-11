@@ -7,6 +7,7 @@ Prints the resolved settings as JSON; with --github-output, also appends `key=va
 workflow's job outputs. Unknown keys are an error, so that a typo does not silently disable a check.
 """
 import argparse
+import fnmatch
 import json
 import sys
 import tomllib
@@ -14,13 +15,21 @@ from pathlib import Path
 
 STANDARD_AXIOMS = ['propext', 'Classical.choice', 'Quot.sound']
 ALL_EVENTS = ['push', 'pull_request', 'merge_group', 'schedule', 'workflow_dispatch', 'workflow_call']
-HEAVY_EVENTS = ['schedule', 'workflow_dispatch']
+# Events of the costly jobs (kernel replay with Mathlib, --paranoid): a push (callers restrict it to
+# the default branch, i.e. after a merge), a manual run, and a schedule if a caller still has one.
+HEAVY_EVENTS = ['push', 'schedule', 'workflow_dispatch']
+# On these events a job runs only if a changed file matches its `watch` patterns.
+CHANGE_EVENTS = ['push', 'pull_request', 'pull_request_target', 'merge_group']
+# fnmatch patterns, tried on the repository-relative path and on the file name (`*` also matches `/`).
+DEFAULT_WATCH = ['*.lean', 'lakefile.toml', 'lakefile.lean', 'lean-toolchain', 'lake-manifest.json',
+                 'comparator.json', 'lean-proof-guard.toml', '.github/workflows/*']
 
 DEFAULTS = {
     'project': {
         'runner': 'ubuntu-latest',
         'lake_package_directory': '.',
         'allowed_axioms': STANDARD_AXIOMS,
+        'watch': DEFAULT_WATCH,     # run on push/PR only when a changed file matches; ["*"]: always
     },
     'env_audit': {
         'enabled': True,
@@ -35,6 +44,7 @@ DEFAULTS = {
         'axiom_audit_root': '',
         'build_args': '',
         'timeout_minutes': 120,
+        'watch': 'project',       # or a list of patterns for this job only
     },
     'comparator': {
         'enabled': True,
@@ -45,6 +55,7 @@ DEFAULTS = {
         'challenge_files': ['Challenge.lean', 'Challenge/**/*.lean'],
         'challenge_sha256_file': '',  # optional: `sha256sum` output that must match
         'timeout_minutes': 150,
+        'watch': 'project',       # or a list of patterns for this job only
     },
     'kernel_check': {
         'enabled': True,
@@ -55,6 +66,7 @@ DEFAULTS = {
         'lean_num_threads': '',     # exported as LEAN_NUM_THREADS when set
         'timeout_minutes': 'auto',  # auto: 355 with Mathlib, 60 without
         'free_disk': 'auto',        # auto: with Mathlib
+        'watch': 'project',
     },
     'records': {
         'enabled': True,
@@ -87,6 +99,12 @@ def load(path):
         ev = cfg[section]['events']
         if not (ev in ('all', 'auto') or (isinstance(ev, list) and all(isinstance(e, str) for e in ev))):
             raise ConfigError(f'[{section}] events: "all", "auto" or a list of event names')
+    for section in ('project', 'env_audit', 'comparator', 'kernel_check'):
+        w = cfg[section]['watch']
+        if not ((section != 'project' and w == 'project') or
+                (isinstance(w, list) and all(isinstance(e, str) for e in w))):
+            raise ConfigError(f'[{section}] watch: a list of file patterns' +
+                              ('' if section == 'project' else ' or "project"'))
     return cfg
 
 
@@ -98,8 +116,33 @@ def uses_mathlib(package_dir):
         return False
 
 
+def watch_patterns(cfg, section):
+    w = cfg[section]['watch']
+    w = cfg['project']['watch'] if w == 'project' else w
+    extra = [cfg['env_audit']['headline_audit_file'], *cfg['env_audit']['names_files'],
+             cfg['comparator']['config'], cfg['comparator']['challenge_sha256_file']]
+    return list(w) + [e for e in extra if e]
+
+
+def matches(path, patterns):
+    name = path.rsplit('/', 1)[-1]
+    return any(fnmatch.fnmatchcase(path, p) or fnmatch.fnmatchcase(name, p) for p in patterns)
+
+
 def resolve(cfg, event, changed, package_dir):
     mathlib = uses_mathlib(package_dir)
+    # An empty list means the changed files are unknown (no base commit, or it could not be fetched):
+    # then every job that the event allows runs.
+    gate_on_changes = event in CHANGE_EVENTS and bool(changed)
+    pkg = cfg['project']['lake_package_directory'].strip('/')
+    # Patterns are relative to the repository root; files of the package also match relative to it.
+    rel = [f[len(pkg) + 1:] for f in changed if pkg not in ('', '.') and f.startswith(pkg + '/')]
+
+    def watched(section):
+        if not gate_on_changes:
+            return True
+        pats = watch_patterns(cfg, section)
+        return any(matches(f, pats) for f in list(changed) + rel)
 
     def runs(section):
         c = cfg[section]
@@ -108,7 +151,7 @@ def resolve(cfg, event, changed, package_dir):
         ev = c['events']
         if ev == 'auto':
             ev = HEAVY_EVENTS if mathlib else 'all'
-        return ev == 'all' or event in ev
+        return (ev == 'all' or event in ev) and watched(section)
 
     kc = cfg['kernel_check']
     toolchain_changed = any(Path(f).name in ('lean-toolchain', 'lake-manifest.json', 'lakefile.toml', 'lakefile.lean')
@@ -126,6 +169,8 @@ def resolve(cfg, event, changed, package_dir):
         'run_env_audit': runs('env_audit'),
         'run_comparator': runs('comparator'),
         'run_kernel_check': runs('kernel_check'),
+        'changed_files': len(changed),
+        'gated_on_changes': gate_on_changes,
         'records': bool(cfg['records']['enabled']),
         'retention_days': int(cfg['records']['retention_days']),
         'env_audit': cfg['env_audit'],

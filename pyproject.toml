@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lean-proof-guard"
-version = "0.1.0"
+version = "0.2.0"
 description = "Gate agent-written Lean 4 proofs against frozen statements, and run kernel, axiom and statement checks in CI"
 readme = "README.md"
 license = "Apache-2.0"

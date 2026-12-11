@@ -4,6 +4,12 @@
 # `events` takes "all", a list of GitHub event names ("push", "pull_request", "schedule",
 # "workflow_dispatch", ...), or, for kernel_check, "auto". The caller workflow's own `on:` decides
 # which events reach the guard at all; `events` narrows it per job.
+#
+# `watch` takes fnmatch patterns, tried on each changed file's repository-relative path, on its path
+# relative to the package and on its name (`*` also matches `/`). On push, pull_request and
+# merge_group a job runs only if a changed file matches; a manual run, a schedule, or an event whose
+# changed files are unknown runs regardless. The files named by headline_audit_file, names_files,
+# comparator's config and challenge_sha256_file are always watched.
 
 [project]
 runner = "ubuntu-latest"
@@ -11,6 +17,9 @@ runner = "ubuntu-latest"
 lake_package_directory = "."
 # The axioms a proof may use, for every job that checks axioms.
 allowed_axioms = ["propext", "Classical.choice", "Quot.sound"]
+# ["*"] runs on every change.
+watch = ["*.lean", "lakefile.toml", "lakefile.lean", "lean-toolchain", "lake-manifest.json",
+         "comparator.json", "lean-proof-guard.toml", ".github/workflows/*"]
 
 [env_audit]
 enabled = true
@@ -46,13 +55,17 @@ challenge_files = ["Challenge.lean", "Challenge/**/*.lean"]
 # Optional `sha256sum` output the challenge files must match (only a reviewed commit changes it).
 challenge_sha256_file = ""
 timeout_minutes = 150
+# "project": [project] watch; or a list for this job only (also in [env_audit] and [kernel_check]).
+watch = "project"
 
 [kernel_check]
 enabled = true
-# "auto": every event for a project without Mathlib; schedule and workflow_dispatch only with Mathlib.
+# "auto": every event for a project without Mathlib; with Mathlib, push (the caller limits it to
+# main, so after a merge), workflow_dispatch and schedule, not pull_request.
 events = "auto"
-# "auto": on schedule, manual runs, and pushes/PRs that change lean-toolchain, lake-manifest.json
-# or the lakefile. --paranoid adds leanchecker-paranoid, lean4lean, nanoda, con-leche, con-ron.
+# "auto": on push, manual runs and schedule, and on PRs that change lean-toolchain,
+# lake-manifest.json or the lakefile. --paranoid adds leanchecker-paranoid, lean4lean, nanoda,
+# con-leche, con-ron.
 paranoid = "auto"
 # lake check builds the default targets. If they include a Challenge with `sorry`, list the
 # targets to check instead; lakefile.toml is rewritten in the CI checkout only.
