@@ -1,0 +1,16 @@
+name = "fixture"
+defaultTargets = ["Fix"]
+
+[leanOptions]
+autoImplicit = false
+
+[[lean_lib]]
+name = "Fix"
+
+[[lean_lib]]
+name = "Challenge"
+roots = ["Challenge"]
+
+[[lean_lib]]
+name = "Solution"
+roots = ["Solution"]

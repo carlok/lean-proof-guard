@@ -1,0 +1,24 @@
+# .github/workflows/lean-proof-guard.yml in the project that adopts the guard.
+# Replace <SHA> (twice) with one full commit SHA of carlok/lean-proof-guard.
+name: lean-proof-guard
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    uses: carlok/lean-proof-guard/.github/workflows/guard.yml@<SHA>
+    with:
+      guard_ref: <SHA>

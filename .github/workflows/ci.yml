@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Unit tests and planted bad proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: tests/fixture
+          build: true
+          test: false
+          lint: false
+      - name: Install bubblewrap for the gate's Linux sandbox
+        # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor, which `bwrap`
+        # needs; the runner is disposable.
+        run: |
+          sudo apt-get update -qq >/dev/null
+          sudo apt-get install -y -qq bubblewrap >/dev/null
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Tests (the gate must use bwrap here)
+        env:
+          LEAN_PROOF_GUARD_REQUIRE_SANDBOX: "1"
+        run: python3 -m unittest discover -s tests -v
+      - name: The package installs and runs (pipx, as uvx would)
+        run: |
+          pipx run --spec . lean-gate --version
+          pipx run --spec . lean-proof-guard --version
+
+  guard:
+    name: The reusable workflow on the fixture
+    uses: ./.github/workflows/guard.yml
+    with:
+      guard_ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      config: tests/fixture/lean-proof-guard.toml

@@ -1,0 +1,71 @@
+# lean-proof-guard.toml: every key, with its default. Only [env_audit] roots is required.
+# Unknown keys are an error, so a typo cannot silently turn a check off.
+#
+# `events` takes "all", a list of GitHub event names ("push", "pull_request", "schedule",
+# "workflow_dispatch", ...), or, for kernel_check, "auto". The caller workflow's own `on:` decides
+# which events reach the guard at all; `events` narrows it per job.
+
+[project]
+runner = "ubuntu-latest"
+# The Lake package, relative to the repository root.
+lake_package_directory = "."
+# The axioms a proof may use, for every job that checks axioms.
+allowed_axioms = ["propext", "Classical.choice", "Quot.sound"]
+
+[env_audit]
+enabled = true
+events = "all"
+# Modules to import (required). Every module they import is loaded.
+roots = ["MyLib"]
+# Audited modules: a module P or P.*. Default: the roots.
+module_prefixes = []
+# Modules to leave out of the audit (for example generated files that use native_decide by design).
+exclude_module_prefixes = []
+# Files listing declaration names (one per line) whose axioms the JSON should report.
+names_files = []
+# A Lean file of `#print axioms Name` lines to run and check (optional).
+headline_audit_file = ""
+# Show, on every run, that the audit rejects a module built to fail it.
+self_test = true
+# Also run leanprover-community/axiom-audit through lean-action (a second, independent audit).
+lean_action_axiom_audit = false
+axiom_audit_root = ""
+build_args = ""
+timeout_minutes = 120
+
+[comparator]
+enabled = true
+events = "all"
+config = "comparator.json"
+# Bundled kernels to run besides Lean's own: nanoda, con-ron, con-leche, lean4lean.
+# Ignored if comparator.json names external_kernels itself.
+external_kernels = ["nanoda", "con-ron"]
+paranoid = false
+# Files whose sha256 goes into the record.
+challenge_files = ["Challenge.lean", "Challenge/**/*.lean"]
+# Optional `sha256sum` output the challenge files must match (only a reviewed commit changes it).
+challenge_sha256_file = ""
+timeout_minutes = 150
+
+[kernel_check]
+enabled = true
+# "auto": every event for a project without Mathlib; schedule and workflow_dispatch only with Mathlib.
+events = "auto"
+# "auto": on schedule, manual runs, and pushes/PRs that change lean-toolchain, lake-manifest.json
+# or the lakefile. --paranoid adds leanchecker-paranoid, lean4lean, nanoda, con-leche, con-ron.
+paranoid = "auto"
+# lake check builds the default targets. If they include a Challenge with `sorry`, list the
+# targets to check instead; lakefile.toml is rewritten in the CI checkout only.
+default_targets = []
+# "auto": 24 GB of swap with Mathlib, none without.
+swap_gb = "auto"
+# Exported as LEAN_NUM_THREADS when set (lean-action recommends "1" for leanchecker on Mathlib).
+lean_num_threads = ""
+# "auto": 355 minutes with Mathlib (GitHub's limit is 360), 60 without.
+timeout_minutes = "auto"
+# "auto": remove unused runner software first when Mathlib is a dependency.
+free_disk = "auto"
+
+[records]
+enabled = true
+retention_days = 90

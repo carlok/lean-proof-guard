@@ -1,0 +1,422 @@
+# Reusable workflow: call it from a Lean 4 project, configured by one lean-proof-guard.toml.
+#
+#   jobs:
+#     guard:
+#       uses: carlok/lean-proof-guard/.github/workflows/guard.yml@<full commit SHA>
+#       with:
+#         guard_ref: <the same full commit SHA>
+#
+# Jobs, each switched on or off (and per event) in the toml:
+#   env-audit     build, then audit every declaration of the audited modules (EnvAudit.lean), show
+#                 that the audit can fail (self-test), optionally a file of `#print axioms` lines and
+#                 lean-action's axiom-audit
+#   comparator    lake comparator: the pinned statements in Challenge.lean against the solution,
+#                 with Lean's kernel and the bundled external kernels
+#   kernel-check  lake check: clean sandboxed build, export, kernel replay (Lean >= 4.35)
+#   records       one JSON record of the run, from every job's record
+#
+# Third-party actions are pinned by full commit SHA.
+
+name: lean-proof-guard
+
+on:
+  workflow_call:
+    inputs:
+      guard_ref:
+        description: Full commit SHA of carlok/lean-proof-guard; the same one as in `uses:`
+        required: true
+        type: string
+      config:
+        description: Path of the configuration file, from the repository root
+        required: false
+        type: string
+        default: lean-proof-guard.toml
+
+permissions:
+  contents: read
+
+env:
+  LEAN_PROOF_GUARD_REF: ${{ inputs.guard_ref }}
+  LEAN_ACTION: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+
+jobs:
+  config:
+    name: Read lean-proof-guard.toml
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      runner: ${{ steps.config.outputs.runner }}
+      lake_package_directory: ${{ steps.config.outputs.lake_package_directory }}
+      run_env_audit: ${{ steps.config.outputs.run_env_audit }}
+      run_comparator: ${{ steps.config.outputs.run_comparator }}
+      run_kernel_check: ${{ steps.config.outputs.run_kernel_check }}
+      records: ${{ steps.config.outputs.records }}
+      retention_days: ${{ steps.config.outputs.retention_days }}
+      allowed_axioms: ${{ steps.config.outputs.allowed_axioms }}
+      env_audit: ${{ steps.config.outputs.env_audit }}
+      env_audit_timeout: ${{ steps.config.outputs.env_audit_timeout }}
+      comparator: ${{ steps.config.outputs.comparator }}
+      comparator_timeout: ${{ steps.config.outputs.comparator_timeout }}
+      kernel_check: ${{ steps.config.outputs.kernel_check }}
+      kernel_check_timeout: ${{ steps.config.outputs.kernel_check_timeout }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: carlok/lean-proof-guard
+          ref: ${{ inputs.guard_ref }}
+          path: .lean-proof-guard-src
+          persist-credentials: false
+      - name: Resolve the configuration for this event
+        id: config
+        env:
+          EVENT: ${{ github.event_name }}
+          CONFIG: ${{ inputs.config }}
+          GUARD_REF: ${{ inputs.guard_ref }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          mv .lean-proof-guard-src "$RUNNER_TEMP/lean-proof-guard"
+          if ! printf '%s' "$GUARD_REF" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::warning::guard_ref is not a full commit SHA; pin the same SHA in uses: and guard_ref"
+          fi
+          base=""
+          case "$EVENT" in
+            pull_request|pull_request_target) base="$PR_BASE" ;;
+            push) base="$PUSH_BEFORE" ;;
+          esac
+          : > "$RUNNER_TEMP/changed.txt"
+          if [ -n "$base" ] && [ "$base" != "0000000000000000000000000000000000000000" ]; then
+            if git fetch --quiet --no-tags --depth=1 origin "$base"; then
+              git diff --name-only "$base" HEAD > "$RUNNER_TEMP/changed.txt"
+            else
+              echo "::warning::could not fetch $base; toolchain changes are not detected"
+            fi
+          fi
+          PYTHONPATH="$RUNNER_TEMP/lean-proof-guard/src" python3 -m lean_proof_guard config \
+            --config "$CONFIG" --event "$EVENT" --changed-file "$RUNNER_TEMP/changed.txt" \
+            --github-output "$GITHUB_OUTPUT"
+
+  env-audit:
+    name: Build and environment audit
+    needs: config
+    if: needs.config.outputs.run_env_audit == 'true'
+    runs-on: ${{ needs.config.outputs.runner }}
+    timeout-minutes: ${{ fromJSON(needs.config.outputs.env_audit_timeout) }}
+    defaults:
+      run:
+        working-directory: ${{ needs.config.outputs.lake_package_directory }}
+    env:
+      CFG: ${{ needs.config.outputs.env_audit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: carlok/lean-proof-guard
+          ref: ${{ inputs.guard_ref }}
+          path: .lean-proof-guard-src
+          persist-credentials: false
+      - name: Move lean-proof-guard out of the project
+        working-directory: .
+        run: |
+          mv .lean-proof-guard-src "$RUNNER_TEMP/lean-proof-guard"
+          echo "PYTHONPATH=$RUNNER_TEMP/lean-proof-guard/src" >> "$GITHUB_ENV"
+          echo "AUDIT=$RUNNER_TEMP/audit" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/audit"
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        id: lean
+        with:
+          lake-package-directory: ${{ needs.config.outputs.lake_package_directory }}
+          build: true
+          build-args: ${{ fromJSON(needs.config.outputs.env_audit).build_args }}
+          axiom-audit: ${{ fromJSON(needs.config.outputs.env_audit).lean_action_axiom_audit }}
+          axiom-audit-root: ${{ fromJSON(needs.config.outputs.env_audit).axiom_audit_root }}
+          axiom-audit-allow: ${{ join(fromJSON(needs.config.outputs.allowed_axioms), ',') }}
+      # Every check below runs even when an earlier one fails, so that the records are complete;
+      # each still fails the job.
+      - name: Environment audit of every declaration of the audited modules
+        if: ${{ !cancelled() && steps.lean.outputs.build-status == 'SUCCESS' }}
+        env:
+          CONFIG: ${{ github.workspace }}/${{ inputs.config }}
+        run: python3 -m lean_proof_guard env-audit --config "$CONFIG" --json "$AUDIT/env-audit.json"
+      - name: The audit rejects a module built to fail it
+        if: ${{ !cancelled() && steps.lean.outputs.build-status == 'SUCCESS' && fromJSON(needs.config.outputs.env_audit).self_test }}
+        run: python3 -m lean_proof_guard env-audit-selftest --json "$AUDIT/env-audit-selftest.json"
+      - name: Headline `#print axioms`
+        if: ${{ !cancelled() && steps.lean.outputs.build-status == 'SUCCESS' && fromJSON(needs.config.outputs.env_audit).headline_audit_file != '' }}
+        env:
+          FILE: ${{ fromJSON(needs.config.outputs.env_audit).headline_audit_file }}
+          ALLOWED: ${{ needs.config.outputs.allowed_axioms }}
+        run: |
+          args=()
+          for a in $(python3 -c 'import json, os; print(" ".join(json.loads(os.environ["ALLOWED"])))'); do
+            args+=(--allow-axiom "$a")
+          done
+          python3 -m lean_proof_guard headline-axioms "$FILE" "${args[@]}" --json "$AUDIT/headline-axioms.json"
+      - name: Record the build log and the exact versions
+        if: ${{ always() }}
+        run: |
+          lake build --no-build > "$AUDIT/build.log" 2>&1 || true
+          python3 -m lean_proof_guard record --job env-audit --out "$AUDIT/verification.json" \
+            --build-log "$AUDIT/build.log" \
+            --result env_audit="$AUDIT/env-audit.json" \
+            --result env_audit_selftest="$AUDIT/env-audit-selftest.json" \
+            --result headline_axioms="$AUDIT/headline-axioms.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() && needs.config.outputs.records == 'true' }}
+        with:
+          name: lean-proof-guard-env-audit
+          path: ${{ runner.temp }}/audit/
+          retention-days: ${{ fromJSON(needs.config.outputs.retention_days) }}
+          if-no-files-found: warn
+
+  comparator:
+    name: Pinned statements (lake comparator)
+    needs: config
+    if: needs.config.outputs.run_comparator == 'true'
+    runs-on: ${{ needs.config.outputs.runner }}
+    timeout-minutes: ${{ fromJSON(needs.config.outputs.comparator_timeout) }}
+    defaults:
+      run:
+        working-directory: ${{ needs.config.outputs.lake_package_directory }}
+    env:
+      CFG: ${{ needs.config.outputs.comparator }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: carlok/lean-proof-guard
+          ref: ${{ inputs.guard_ref }}
+          path: .lean-proof-guard-src
+          persist-credentials: false
+      - name: Move lean-proof-guard out of the project
+        working-directory: .
+        run: |
+          mv .lean-proof-guard-src "$RUNNER_TEMP/lean-proof-guard"
+          echo "PYTHONPATH=$RUNNER_TEMP/lean-proof-guard/src" >> "$GITHUB_ENV"
+          echo "AUDIT=$RUNNER_TEMP/audit" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/audit"
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: ${{ needs.config.outputs.lake_package_directory }}
+          # lake comparator builds the challenge and the solution itself, inside its sandbox.
+          build: false
+          test: false
+          lint: false
+      - name: Install bubblewrap for the sandbox
+        # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor, which `bwrap`
+        # needs; the runner is disposable.
+        run: |
+          sudo apt-get update -qq >/dev/null
+          sudo apt-get install -y -qq bubblewrap >/dev/null
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: lake comparator
+        run: |
+          args=()
+          while IFS= read -r line; do args+=("$line"); done < <(python3 - <<'PY'
+          import json, os
+          c = json.loads(os.environ["CFG"])
+          out = ["--config-json", c["config"]]
+          for k in c["external_kernels"]:
+              out += ["--external-kernel", k]
+          for g in c["challenge_files"]:
+              out += ["--challenge-glob", g]
+          if c["challenge_sha256_file"]:
+              out += ["--challenge-sha256-file", c["challenge_sha256_file"]]
+          if c["paranoid"]:
+              out.append("--paranoid")
+          print("\n".join(out))
+          PY
+          )
+          python3 -m lean_proof_guard comparator "${args[@]}" --json "$AUDIT/comparator.json"
+      - name: Record the exact versions
+        if: ${{ always() }}
+        run: |
+          python3 -m lean_proof_guard record --job comparator --out "$AUDIT/verification.json" \
+            --result comparator="$AUDIT/comparator.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() && needs.config.outputs.records == 'true' }}
+        with:
+          name: lean-proof-guard-comparator
+          path: ${{ runner.temp }}/audit/
+          retention-days: ${{ fromJSON(needs.config.outputs.retention_days) }}
+          if-no-files-found: warn
+
+  kernel-check:
+    name: Clean build and kernel replay (lake check)
+    needs: config
+    if: needs.config.outputs.run_kernel_check == 'true'
+    runs-on: ${{ needs.config.outputs.runner }}
+    timeout-minutes: ${{ fromJSON(needs.config.outputs.kernel_check_timeout) }}
+    defaults:
+      run:
+        working-directory: ${{ needs.config.outputs.lake_package_directory }}
+    env:
+      CFG: ${{ needs.config.outputs.kernel_check }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: carlok/lean-proof-guard
+          ref: ${{ inputs.guard_ref }}
+          path: .lean-proof-guard-src
+          persist-credentials: false
+      - name: Move lean-proof-guard out of the project
+        working-directory: .
+        run: |
+          mv .lean-proof-guard-src "$RUNNER_TEMP/lean-proof-guard"
+          echo "PYTHONPATH=$RUNNER_TEMP/lean-proof-guard/src" >> "$GITHUB_ENV"
+          echo "AUDIT=$RUNNER_TEMP/audit" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/audit"
+      - name: Free disk space for the build and the export
+        if: ${{ fromJSON(needs.config.outputs.kernel_check).free_disk }}
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: ${{ needs.config.outputs.lake_package_directory }}
+          build: false
+          test: false
+          lint: false
+          # No restored .lake: the project is rebuilt from source inside lake check's sandbox.
+          # Mathlib's own cache is still fetched when Mathlib is a dependency.
+          use-github-cache: false
+      - name: Nothing of the project is prebuilt
+        run: |
+          if [ -d .lake/build ]; then
+            echo "::error::.lake/build exists before lake check"
+            exit 1
+          fi
+          echo "no .lake/build before lake check"
+      - name: Install bubblewrap for lake check's sandbox
+        # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor, which `bwrap`
+        # needs; the runner is disposable.
+        run: |
+          sudo apt-get update -qq >/dev/null
+          sudo apt-get install -y -qq bubblewrap >/dev/null
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Add swap and start a memory log
+        # A standard hosted Linux runner has 16 GB of memory and no swap; a Mathlib export can
+        # exhaust it, and the runner then dies with no log. Swap lets a peak spill to disk. The
+        # memory log is uploaded with the records either way.
+        env:
+          SWAP_GB: ${{ fromJSON(needs.config.outputs.kernel_check).swap_gb }}
+        run: |
+          if [ "$SWAP_GB" -gt 0 ]; then
+            dir=/mnt
+            if [ ! -d /mnt ] || [ "$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)" -lt $((SWAP_GB + 6)) ]; then dir=/; fi
+            swap="$dir/lean-proof-guard.swap"
+            sudo swapoff -a || true
+            if sudo fallocate -l "${SWAP_GB}G" "$swap" && sudo chmod 600 "$swap" \
+                && sudo mkswap "$swap" >/dev/null && sudo swapon "$swap"; then
+              echo "swap: ${SWAP_GB} GB at $swap"
+            else
+              echo "::warning::could not add swap at $swap; lake check runs without it"
+            fi
+          fi
+          free -m
+          cat > "$RUNNER_TEMP/memlog.sh" <<'SH'
+          #!/usr/bin/env bash
+          while true; do
+            mem=$(free -m | awk '/^Mem:/ {print $3}')
+            swp=$(free -m | awk '/^Swap:/ {print $3}')
+            top=$(ps -eo rss=,comm= --sort=-rss | head -1 | awk '{printf "%s:%dMB", $2, $1 / 1024}')
+            echo "$(date -u +%H:%M:%S) mem_used_mb=$mem swap_used_mb=$swp top=$top"
+            sleep 60
+          done
+          SH
+          nohup bash "$RUNNER_TEMP/memlog.sh" > "$AUDIT/memory.log" 2>&1 &
+      - name: Default targets for this check
+        if: ${{ join(fromJSON(needs.config.outputs.kernel_check).default_targets, ' ') != '' }}
+        env:
+          TARGETS: ${{ join(fromJSON(needs.config.outputs.kernel_check).default_targets, ' ') }}
+        run: |
+          # shellcheck disable=SC2086
+          python3 -m lean_proof_guard set-default-targets $TARGETS
+      - name: lake check
+        env:
+          PARANOID: ${{ fromJSON(needs.config.outputs.kernel_check).paranoid }}
+          THREADS: ${{ fromJSON(needs.config.outputs.kernel_check).lean_num_threads }}
+        run: |
+          if [ -n "$THREADS" ]; then export LEAN_NUM_THREADS="$THREADS"; fi
+          flag=""
+          if [ "$PARANOID" = "true" ]; then flag="--paranoid"; fi
+          python3 -m lean_proof_guard kernel-check $flag --log "$AUDIT/lake-check.log" --json "$AUDIT/lake-check.json"
+      - name: Memory during the run
+        if: ${{ always() }}
+        run: |
+          log="$AUDIT/memory.log"
+          if [ -f "$log" ]; then
+            echo "peak used memory (MB): $(sed -n 's/.*mem_used_mb=\([0-9]*\).*/\1/p' "$log" | sort -n | tail -1)"
+            echo "peak used swap (MB): $(sed -n 's/.*swap_used_mb=\([0-9]*\).*/\1/p' "$log" | sort -n | tail -1)"
+            tail -n 30 "$log"
+          fi
+      - name: Record the exact versions
+        if: ${{ always() }}
+        run: |
+          python3 -m lean_proof_guard record --job kernel-check --out "$AUDIT/verification.json" \
+            --result lake_check="$AUDIT/lake-check.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() && needs.config.outputs.records == 'true' }}
+        with:
+          name: lean-proof-guard-kernel-check
+          path: ${{ runner.temp }}/audit/
+          retention-days: ${{ fromJSON(needs.config.outputs.retention_days) }}
+          if-no-files-found: warn
+
+  records:
+    name: Run record
+    needs: [config, env-audit, comparator, kernel-check]
+    if: ${{ always() && needs.config.result == 'success' && needs.config.outputs.records == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: lean-proof-guard-*
+          path: ${{ runner.temp }}/records
+      - name: One record for the run, and a summary table
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          GUARD_REF: ${{ inputs.guard_ref }}
+          DIR: ${{ runner.temp }}/records
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib
+          d = pathlib.Path(os.environ["DIR"])
+          needs = json.loads(os.environ["RESULTS"])
+          jobs = {}
+          for name in ("env-audit", "comparator", "kernel-check"):
+              rec = d / f"lean-proof-guard-{name}" / "verification.json"
+              jobs[name] = {"result": needs.get(name, {}).get("result"),
+                            "record": json.loads(rec.read_text()) if rec.exists() else None}
+          run = {"tool": "lean-proof-guard", "guard_ref": os.environ["GUARD_REF"],
+                 "repository": os.environ.get("GITHUB_REPOSITORY"), "commit": os.environ.get("GITHUB_SHA"),
+                 "run_id": os.environ.get("GITHUB_RUN_ID"), "event": os.environ.get("GITHUB_EVENT_NAME"),
+                 "jobs": jobs,
+                 "ok": all(j["result"] in ("success", "skipped") for j in jobs.values())}
+          out = d / "run"
+          out.mkdir(exist_ok=True)
+          (out / "lean-proof-guard-run.json").write_text(json.dumps(run, indent=1) + "\n")
+          rows = ["| job | result | checks |", "|---|---|---|"]
+          for name, j in jobs.items():
+              checks = ", ".join(f"{k}: {v}" for k, v in ((j["record"] or {}).get("results") or {}).items())
+              rows.append(f"| {name} | {j['result']} | {checks or '-'} |")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write("### lean-proof-guard\n\n" + "\n".join(rows) + "\n")
+          print("\n".join(rows))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lean-proof-guard-run
+          path: ${{ runner.temp }}/records/run/
+          retention-days: ${{ fromJSON(needs.config.outputs.retention_days) }}

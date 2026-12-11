@@ -1,0 +1,20 @@
+# Changelog
+
+## 0.1.0 (unreleased)
+
+First version, extracted from the verification pipeline of diaz-modulus-lean.
+
+- `lean-gate`: the per-proof gate, generalised from that project. It adds a `bwrap` sandbox on
+  Linux; without one it runs and says so. Its version is now the package version.
+- `EnvAudit.lean`: several roots, audited module prefixes, excluded prefixes and an allowed-axiom
+  list replace the single hard-coded root. A self-test on a module built to fail runs in CI.
+- `lean-proof-guard` commands: `config`, `env-audit`, `env-audit-selftest`, `headline-axioms`,
+  `comparator`, `set-default-targets`, `kernel-check`, `record`.
+- Reusable workflow `guard.yml` with the jobs env-audit, comparator, kernel-check and records,
+  configured by `lean-proof-guard.toml`. Actions pinned by commit: checkout v7.0.1, lean-action
+  v1.7.1, upload-artifact v7.0.2, download-artifact v8.0.2.
+- Tests: planted bad proofs (sorry, macro, weakened statement, extra axiom, native_decide,
+  meaning-changing local instance), text pre-checks, configuration.
+
+Open: whether swap is enough for `lake check` on a Mathlib project with hundreds of modules is not
+settled yet.

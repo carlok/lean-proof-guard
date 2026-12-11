@@ -1,0 +1,12 @@
+# Configuration used by lean-proof-guard's own CI on this fixture.
+[project]
+lake_package_directory = "tests/fixture"
+
+[env_audit]
+roots = ["Fix"]
+
+[comparator]
+external_kernels = ["nanoda", "con-ron"]
+
+[kernel_check]
+events = "all"
