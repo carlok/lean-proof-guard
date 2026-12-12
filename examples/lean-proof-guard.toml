@@ -63,14 +63,15 @@ enabled = true
 # "auto": every event for a project without Mathlib; with Mathlib, push (the caller limits it to
 # main, so after a merge), workflow_dispatch and schedule, not pull_request.
 events = "auto"
-# "auto": on push, manual runs and schedule, and on PRs that change lean-toolchain,
-# lake-manifest.json or the lakefile. --paranoid adds leanchecker-paranoid, lean4lean, nanoda,
-# con-leche, con-ron.
+# --paranoid adds leanchecker-paranoid, lean4lean, nanoda, con-leche and con-ron. "auto": never with
+# Mathlib, because nanoda's replay does not fit a hosted runner (see Traps in the README); without
+# Mathlib, on push, manual runs and schedule, and on PRs that change lean-toolchain,
+# lake-manifest.json or the lakefile. Set true only with a runner that has the memory.
 paranoid = "auto"
 # lake check builds the default targets. If they include a Challenge with `sorry`, list the
 # targets to check instead; lakefile.toml is rewritten in the CI checkout only.
 default_targets = []
-# "auto": 24 GB of swap with Mathlib, none without.
+# "auto": 24 GB of swap with Mathlib or --paranoid, none otherwise.
 swap_gb = "auto"
 # Exported as LEAN_NUM_THREADS when set (lean-action recommends "1" for leanchecker on Mathlib).
 lean_num_threads = ""

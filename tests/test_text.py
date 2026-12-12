@@ -65,7 +65,7 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(pr['kernel_check']['swap_gb'], 24)
         weekly = config.resolve(cfg, 'schedule', [], p.parent)
         self.assertTrue(weekly['run_kernel_check'])
-        self.assertTrue(weekly['kernel_check']['paranoid'])
+        self.assertFalse(weekly['kernel_check']['paranoid'])
 
     def test_no_mathlib_runs_everything(self):
         p = self.write('[env_audit]\nroots = ["A"]\n')
