@@ -166,11 +166,14 @@ It does **not** mean that:
 1. **`lake check` builds the default targets.** If they include a `Challenge` with `sorry`, the
    check fails on `sorryAx`. List the targets in `[kernel_check] default_targets`; the lakefile
    is rewritten in the CI checkout only. Only `lakefile.toml` is supported for this.
-2. **Mathlib projects and memory.** On diaz-modulus-lean (Mathlib, about 770 modules) the first
-   `lake check` run lost its runner after about 4 hours, most likely to memory (16 GB, no swap).
-   `lake check` has no option to limit its jobs. The workflow adds swap and logs memory once a
-   minute, and you can set `lean_num_threads`. Whether that is enough for a Mathlib project is
-   not settled yet (see the CHANGELOG).
+2. **Mathlib projects and memory.** On a hosted runner (16 GB) the workflow adds 24 GB of swap and
+   logs memory once a minute. With that, `lake check` on diaz-modulus-lean (Mathlib, about 770
+   modules) passes in 80 to 95 minutes with Lean's default kernel; without swap it lost its runner.
+   `--paranoid` does not fit: on smaller Mathlib projects leanchecker-paranoid and lean4lean accept,
+   but nanoda reaches 15 GB of memory and 17 GB of swap, then overflows its stack or takes the
+   runner down (seen on 2026-12-12). So `paranoid = "auto"` is off with Mathlib. Lake prints
+   "nanoda kernel rejected the solution" for any non-zero exit, a crash included: read the lines
+   above it. The comparator job still runs nanoda and con-ron on the pinned statements.
 3. **Comparator and file layout.** Lean names an auxiliary proof after the first definition in
    the same file that needs it. A one-file `Challenge.lean` therefore differs from a library that
    spreads the same definitions over several files. Mirror the library's file split in the
@@ -255,9 +258,8 @@ deletes files.
    `check_axioms.py`, `verify-comparator.sh`, `ci_record.py`, `test_env_audit.py` and
    `env_audit_test/`. The jobs `licence`, `sources`, `submission-link`, `ledger` and
    `blueprint.yml` stay as they are.
-6. **One difference.** Diaz's manual kernel check has a `paranoid` checkbox. The guard decides
-   by itself: paranoid on pushes to main, on manual runs, and when the toolchain or the manifest
-   changes.
+6. **One difference.** Diaz's manual kernel check has a `paranoid` checkbox. The guard has the
+   `paranoid` setting instead, off by default with Mathlib.
 
 ## Tests
 

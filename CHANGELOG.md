@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1
+
+- `paranoid = "auto"` is now off for projects with Mathlib: nanoda's replay runs out of memory or
+  stack on a hosted runner. An explicit `paranoid = true` still works.
+- `swap_gb = "auto"` adds swap to paranoid runs without Mathlib too.
+- The run record no longer fails when every job was skipped, for example after a push that only
+  changes documentation.
+
 ## 0.1.0 (unreleased)
 
 First version, extracted from the verification pipeline of diaz-modulus-lean.

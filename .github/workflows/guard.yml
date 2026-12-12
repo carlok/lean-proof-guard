@@ -423,7 +423,7 @@ jobs:
                  "jobs": jobs,
                  "ok": all(j["result"] in ("success", "skipped") for j in jobs.values())}
           out = d / "run"
-          out.mkdir(exist_ok=True)
+          out.mkdir(parents=True, exist_ok=True)  # no artifact, no directory, when every job was skipped
           (out / "lean-proof-guard-run.json").write_text(json.dumps(run, indent=1) + "\n")
           rows = ["| job | result | checks |", "|---|---|---|"]
           for name, j in jobs.items():

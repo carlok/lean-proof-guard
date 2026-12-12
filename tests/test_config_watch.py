@@ -40,10 +40,16 @@ class Watch(unittest.TestCase):
         out = resolved(BASIC, 'pull_request', ['Lib/A.lean'], MATHLIB)
         self.assertEqual(self.runs(out), (True, True, False))
 
-    def test_lean_change_on_push_runs_everything_paranoid(self):
+    def test_lean_change_on_push_runs_everything(self):
         out = resolved(BASIC, 'push', ['Lib/A.lean'], MATHLIB)
         self.assertEqual(self.runs(out), (True, True, True))
-        self.assertTrue(out['kernel_check']['paranoid'])
+        self.assertFalse(out['kernel_check']['paranoid'])
+
+    def test_paranoid_auto_and_explicit(self):
+        plain = resolved(BASIC, 'push', ['Lib/A.lean'], {'packages': []})['kernel_check']
+        self.assertEqual((plain['paranoid'], plain['swap_gb']), (True, 24))
+        forced = resolved(BASIC + '[kernel_check]\nparanoid = true\n', 'push', ['Lib/A.lean'], MATHLIB)
+        self.assertTrue(forced['kernel_check']['paranoid'])
 
     def test_unknown_changes_run(self):
         out = resolved(BASIC, 'push', [], MATHLIB)

@@ -60,9 +60,9 @@ DEFAULTS = {
     'kernel_check': {
         'enabled': True,
         'events': 'auto',           # auto: every event without Mathlib, schedule + manual with it
-        'paranoid': 'auto',         # auto: on schedule, manual runs and toolchain/dependency changes
+        'paranoid': 'auto',         # auto: never with Mathlib; without it on heavy events and toolchain changes
         'default_targets': [],      # replace lakefile.toml's defaultTargets for this job only
-        'swap_gb': 'auto',          # auto: 24 with Mathlib, 0 without
+        'swap_gb': 'auto',          # auto: 24 with Mathlib or --paranoid, else 0
         'lean_num_threads': '',     # exported as LEAN_NUM_THREADS when set
         'timeout_minutes': 'auto',  # auto: 355 with Mathlib, 60 without
         'free_disk': 'auto',        # auto: with Mathlib
@@ -158,7 +158,8 @@ def resolve(cfg, event, changed, package_dir):
                             for f in changed)
     paranoid = kc['paranoid']
     if paranoid == 'auto':
-        paranoid = event in HEAVY_EVENTS or toolchain_changed
+        # With Mathlib, nanoda needs more memory than a hosted runner has, even with 24 GB of swap.
+        paranoid = not mathlib and (event in HEAVY_EVENTS or toolchain_changed)
     auto = lambda v, with_m, without: (with_m if mathlib else without) if v == 'auto' else v
     out = {
         'mathlib': mathlib,
@@ -178,7 +179,7 @@ def resolve(cfg, event, changed, package_dir):
         'comparator': cfg['comparator'],
         'comparator_timeout': int(cfg['comparator']['timeout_minutes']),
         'kernel_check': {**kc, 'paranoid': bool(paranoid),
-                         'swap_gb': int(auto(kc['swap_gb'], 24, 0)),
+                         'swap_gb': int(auto(kc['swap_gb'], 24, 24 if paranoid else 0)),
                          'free_disk': bool(auto(kc['free_disk'], True, False)),
                          'toolchain_changed': toolchain_changed},
         'kernel_check_timeout': int(auto(kc['timeout_minutes'], 355, 60)),
