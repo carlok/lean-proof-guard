@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Tested on Lean v4.37.0: the test projects now pin it, and the unit tests run on v4.36.0 and
+  v4.37.0. No code change was needed. Lake 4.37 adds `--json` to `lake check` and
+  `lake comparator`; the guard still reads their text output.
+
 ## 0.2.1
 
 - `paranoid = "auto"` is now off for projects with Mathlib: nanoda's replay runs out of memory or
@@ -7,6 +13,22 @@
 - `swap_gb = "auto"` adds swap to paranoid runs without Mathlib too.
 - The run record no longer fails when every job was skipped, for example after a push that only
   changes documentation.
+
+## 0.2.0
+
+- Path dependencies: a package that requires a library outside itself (`path = "../.."`) failed
+  in the sandboxes of `lake comparator` and `lake check` with "configuration file not found". The
+  new `vendor-path-deps` step copies each such dependency into `.lake/packages/<name>` in the CI
+  checkout and marks it `copy = true`, so Lake builds the copy inside the sandbox. New test
+  package `tests/pathdep` and CI job.
+- Jobs run only on changes: new `watch` patterns in `[project]`, overridable per job. On push,
+  pull request and merge queue a job runs only if a changed file matches (Lean files, lakefiles,
+  toolchain, manifest, `comparator.json`, the configuration and workflows by default). Manual runs
+  always run everything.
+- With Mathlib, the kernel replay and `--paranoid` run on pushes (callers limit them to the main
+  branch) and by hand instead of on a weekly schedule, so callers need no cron.
+- The reusable workflow exposes `run_env_audit`, `run_comparator` and `run_kernel_check` as
+  outputs.
 
 ## 0.1.0 (unreleased)
 

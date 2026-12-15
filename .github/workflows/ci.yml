@@ -15,13 +15,25 @@ concurrency:
 
 jobs:
   tests:
-    name: Unit tests and planted bad proofs
+    name: Unit tests and planted bad proofs (${{ matrix.toolchain }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The fixtures pin the newest release; callers may still be one release behind.
+        toolchain: [v4.36.0, v4.37.0]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Pin the fixtures to ${{ matrix.toolchain }}
+        env:
+          TOOLCHAIN: ${{ matrix.toolchain }}
+        run: |
+          for f in tests/fixture/lean-toolchain tests/pathdep/lean-toolchain tests/pathdep/palomar/lean-toolchain; do
+            echo "leanprover/lean4:$TOOLCHAIN" > "$f"
+          done
       - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
         with:
           lake-package-directory: tests/fixture
