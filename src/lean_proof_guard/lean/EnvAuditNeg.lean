@@ -33,4 +33,18 @@ def structRec : Nat → Nat
 
 theorem clean : structRec 0 + 1 = structRec 0 + 1 := rfl
 
+/-- An enumeration: on Lean 4.36+ it gets the generated `Colour.ctorIdx`, implemented by the
+unsafe `Colour.ctorIdx._impl`. Neither is a violation. -/
+inductive Colour
+  | red | green | blue
+
+/-- A forged constructor index: `Forged` lives in `Prop`, so Lean generates no `Forged.ctorIdx`,
+and these two have the generated names but not the generated body. Both are violations. -/
+inductive Forged : Prop
+  | a | b
+
+unsafe def Forged.ctorIdx._impl : Forged → Nat := fun _ => 7
+
+@[implemented_by Forged.ctorIdx._impl] def Forged.ctorIdx : Forged → Nat := fun _ => 0
+
 end EnvAuditNeg
