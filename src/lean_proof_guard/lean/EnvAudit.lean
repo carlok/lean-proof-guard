@@ -24,7 +24,10 @@ a file can declare names in any namespace, but it cannot choose the module they 
    * is `unsafe`, `partial` or `opaque`, or carries `@[implemented_by]` or `@[extern]`. (A
      `partial def f` is an `opaque f` plus the compiler's `f._unsafe_rec`; Lean also adds a
      `partial` `f._unsafe_rec` to compile an ordinary recursive `def f`. The kernel keeps safe
-     declarations from mentioning it, so that auxiliary alone is counted, not reported.)
+     declarations from mentioning it, so that auxiliary alone is counted, not reported. Likewise
+     the constructor index `I.ctorIdx` that Lean 4.36+ generates for an inductive type `I`, with
+     `@[implemented_by I.ctorIdx._impl]` and an unsafe `I.ctorIdx._impl := getObjTagNat`: when
+     both have exactly that shape they are counted, not reported.)
 2. The dependency closure of those declarations (types and values, constructors of inductive
    types, down through every dependency and core) is computed, and it is a violation if an axiom
    outside the allowed set is reachable from it. This is reachability in the graph of constants,
@@ -116,16 +119,54 @@ def isUnsafeRecAux (n : Name) (ci : ConstantInfo) : Bool :=
     | .str _ "_unsafe_rec" => true
     | _ => false
 
+/-- The body of a function, under all its leading `fun` binders. -/
+def lambdaBody : Expr → Expr
+  | .lam _ _ b _ => lambdaBody b
+  | e => e
+
+/-- Whether `impl` is the unsafe definition `fun .. x => getObjTagNat x` that Lean (since 4.36)
+generates as the compiled form of `I.ctorIdx`. -/
+def isCtorIdxImplValue (ci : ConstantInfo) : Bool :=
+  match ci with
+  | .defnInfo v =>
+    let body := lambdaBody v.value
+    v.safety == .unsafe && body.isAppOfArity `getObjTagNat 2 && body.appArg! == .bvar 0
+  | _ => false
+
+/-- Whether `n` is `I.ctorIdx`, the constructor index that Lean (since 4.36) generates for an
+inductive type `I` with several constructors, compiled through `@[implemented_by I.ctorIdx._impl]`.
+It is recognised by its shape, not its name alone: `I` is an inductive type of the same module,
+the `implemented_by` target is exactly `I.ctorIdx._impl`, and that target is the unsafe
+`fun .. x => getObjTagNat x` that Lean writes. `implemented_by` affects compiled code only; the
+kernel never sees it, and a safe declaration cannot mention an unsafe one. -/
+def isGeneratedCtorIdx (env : Environment) (n : Name) : Bool :=
+  match n with
+  | .str ind "ctorIdx" =>
+    (env.find? ind matches some (.inductInfo _)) && moduleOf env ind == moduleOf env n &&
+      match Compiler.getImplementedBy? env n with
+      | some impl =>
+        impl == .str n "_impl" && moduleOf env impl == moduleOf env n &&
+          (env.find? impl).any isCtorIdxImplValue
+      | none => false
+  | _ => false
+
+/-- `I.ctorIdx._impl` of a generated `I.ctorIdx`. -/
+def isGeneratedCtorIdxImpl (env : Environment) (n : Name) : Bool :=
+  match n with
+  | .str idx "_impl" => isGeneratedCtorIdx env idx
+  | _ => false
+
 /-- What is wrong with one declaration of the audited modules, if anything. -/
 def problems (allowed : Array Name) (env : Environment) (n : Name) (ci : ConstantInfo) :
     Array String := Id.run do
   let mut out := #[]
   if ci matches .axiomInfo _ then out := out.push "is an axiom"
-  if ci.isUnsafe then out := out.push "is unsafe"
+  if ci.isUnsafe && !isGeneratedCtorIdxImpl env n then out := out.push "is unsafe"
   if ci.isPartial && !isUnsafeRecAux n ci then out := out.push "is partial"
   if ci matches .opaqueInfo _ then out := out.push "is opaque"
   if let some impl := Compiler.getImplementedBy? env n then
-    out := out.push s!"is implemented_by {impl}"
+    unless isGeneratedCtorIdx env n do
+      out := out.push s!"is implemented_by {impl}"
   if isExtern env n then out := out.push "is extern"
   let mut seen : NameSet := {}
   for d in deps ci do
@@ -198,9 +239,11 @@ def run (args : List String) : IO UInt32 := do
   let mut violations : Array Json := #[]
   let mut kinds : Std.HashMap String Nat := {}
   let mut unsafeRecAux : Array Name := #[]
+  let mut ctorIdxAux : Array Name := #[]
   for (n, ci) in decls do
     kinds := kinds.insert (kindOf ci) (kinds.getD (kindOf ci) 0 + 1)
     if isUnsafeRecAux n ci then unsafeRecAux := unsafeRecAux.push n
+    if isGeneratedCtorIdx env n || isGeneratedCtorIdxImpl env n then ctorIdxAux := ctorIdxAux.push n
     for p in problems allowed env n ci do
       violations := violations.push <| Json.mkObj
         [("declaration", toString n), ("module", toString ((moduleOf env n).getD .anonymous)),
@@ -279,6 +322,7 @@ def run (args : List String) : IO UInt32 := do
      ("declarations_audited", decls.size),
      ("declarations_by_kind", Json.mkObj kindList.toList),
      ("compiler_unsafe_rec_auxiliaries", toJson (unsafeRecAux.map toString)),
+     ("compiler_ctor_idx_auxiliaries", toJson (ctorIdxAux.map toString)),
      ("closure_size", names.size),
      ("axioms_in_closure", toJson ((axiomNames.map toString).qsort (· < ·))),
      ("allowed_axioms", toJson (allowed.map toString)),
