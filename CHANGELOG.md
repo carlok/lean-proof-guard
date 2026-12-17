@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.2
 
 - The environment audit no longer reports the constructor index `I.ctorIdx` that Lean v4.36+
   generates for every inductive type with several constructors, with
