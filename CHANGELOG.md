@@ -5,6 +5,16 @@
 - Declarations whose names contain an apostrophe, such as `theorem_D'`, no longer fail with
   `NO_AXIOM_REPORT`: Lean quotes the name in the `#print axioms` report, and the pattern now allows
   the quote inside it.
+
+## 0.2.2
+
+- The environment audit no longer reports the constructor index `I.ctorIdx` that Lean v4.36+
+  generates for every inductive type with several constructors, with
+  `@[implemented_by I.ctorIdx._impl]` and an unsafe `I.ctorIdx._impl`. Any project with such an
+  enumeration failed the audit on v4.36. The pair is accepted only in the shape Lean writes
+  (`I` an inductive type of the same module, `_impl` exactly `getObjTagNat x`) and is listed under
+  `compiler_ctor_idx_auxiliaries` in the JSON report. A forged pair with the same names is still
+  reported, and the self-test plants one.
 - Tested on Lean v4.37.0: the test projects now pin it, and the unit tests run on v4.36.0 and
   v4.37.0. No code change was needed. Lake 4.37 adds `--json` to `lake check` and
   `lake comparator`; the guard still reads their text output.

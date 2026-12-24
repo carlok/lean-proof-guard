@@ -75,6 +75,8 @@ NEG_EXPECTED = {
     ('EnvAuditNeg.implementedByDef', 'is implemented_by EnvAuditNeg.unsafeDef'),
     ('EnvAuditNeg.externDef', 'is opaque'),
     ('EnvAuditNeg.externDef', 'is extern'),
+    ('EnvAuditNeg.Forged.ctorIdx._impl', 'is unsafe'),
+    ('EnvAuditNeg.Forged.ctorIdx', 'is implemented_by EnvAuditNeg.Forged.ctorIdx._impl'),
     ('sorryAx', 'non-standard axiom reachable from the audited modules'),
     ('EnvAuditNeg.userAxiom', 'non-standard axiom reachable from the audited modules'),
     (NATIVE, 'non-standard axiom reachable from the audited modules'),
@@ -118,6 +120,13 @@ def env_audit_selftest(a):
     if 'EnvAuditNeg.structRec._unsafe_rec' not in data['compiler_unsafe_rec_auxiliaries']:
         print('::error::env-audit-selftest: structRec._unsafe_rec not seen as a compiler auxiliary')
         failed = True
+    # Lean generates `T.ctorIdx` with an unsafe `_impl` since 4.36.
+    version = tuple(int(x) for x in re.findall(r'\d+', data.get('lean_version', ''))[:2])
+    if version >= (4, 36):
+        for name in ('EnvAuditNeg.Colour.ctorIdx', 'EnvAuditNeg.Colour.ctorIdx._impl'):
+            if name not in data.get('compiler_ctor_idx_auxiliaries', []):
+                print(f'::error::env-audit-selftest: {name} not seen as a compiler auxiliary')
+                failed = True
     write_json(a.json, {'tool': 'lean-proof-guard env-audit-selftest', 'expected': len(NEG_EXPECTED),
                         'found': len(found), 'ok': not failed})
     if not failed:
