@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Declarations whose names contain an apostrophe, such as `theorem_D'`, no longer fail with
+  `NO_AXIOM_REPORT`: Lean quotes the name in the `#print axioms` report, and the pattern now allows
+  the quote inside it.
 - Tested on Lean v4.37.0: the test projects now pin it, and the unit tests run on v4.36.0 and
   v4.37.0. No code change was needed. Lake 4.37 adds `--json` to `lake check` and
   `lake comparator`; the guard still reads their text output.

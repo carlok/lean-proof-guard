@@ -306,7 +306,7 @@ class Runner:
             return None, out, err, time.time() - t, True
 
 
-AXIOM_RX = re.compile(r"'(?P<decl>[^']+)' (?:depends on axioms: \[(?P<axs>[^\]]*)\]|does not depend on any axioms)")
+AXIOM_RX = re.compile(r"'(?P<decl>.+?)' (?:depends on axioms: \[(?P<axs>[^\]]*)\]|does not depend on any axioms)")
 
 
 def compile_proof(runner, job, lean_opts, timeout):

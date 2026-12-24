@@ -86,5 +86,17 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual((r['run_env_audit'], r['run_comparator'], r['run_kernel_check']), (False, False, False))
 
 
+class AxiomReportTest(unittest.TestCase):
+    def test_primed_name(self):
+        m = gate.AXIOM_RX.search("'Foo.bar'' depends on axioms: [propext, Quot.sound]")
+        self.assertEqual(m.group('decl'), "Foo.bar'")
+        self.assertEqual(m.group('axs'), 'propext, Quot.sound')
+
+    def test_plain_name(self):
+        m = gate.AXIOM_RX.search("'Foo.bar' does not depend on any axioms")
+        self.assertEqual(m.group('decl'), 'Foo.bar')
+
+
 if __name__ == '__main__':
     unittest.main()
+
