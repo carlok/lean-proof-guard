@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Declarations whose names contain an apostrophe, such as `theorem_D'`, no longer fail with
+  `NO_AXIOM_REPORT`: Lean quotes the name in the `#print axioms` report, and the pattern now allows
+  the quote inside it.
+
 ## 0.2.2
 
 - The environment audit no longer reports the constructor index `I.ctorIdx` that Lean v4.36+

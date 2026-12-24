@@ -136,7 +136,7 @@ def env_audit_selftest(a):
 
 # ---------------------------------------------------------------- headline `#print axioms`
 
-AXIOM_RX = re.compile(r"'([^']+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)")
+AXIOM_RX = re.compile(r"'(.+?)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)")
 
 
 def headline_axioms(a):
